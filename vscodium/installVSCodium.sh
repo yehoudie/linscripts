@@ -1,48 +1,137 @@
 #!/bin/bash
+set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-sh_name=installVSCodium.sh
+sh_name="$(basename "$0")"
 
+usage=0
+help=0
+add_desktop=0
 vs=
-# dl_dir="/tmp"
+file=
 dl_dir="$HOME/Downloads"
 target="/opt/vscodium"
+staging_dir=""
+backup_dir=""
+repo="VSCodium/vscodium"
+app_dir="$HOME/.local/share/applications"
+desktop_file="$app_dir/vscodium.desktop"
 
 function printUsage() {
-    echo "Usage: $sh_name [-t <dir>]  [-v <version>] [-f <file>] [-h]"
+    echo "Usage: $sh_name [-t <dir>]  [-v <version>] [-f <file>] [-d] [-h]"
     return 0;
 }
 
 function printHelp() {
     printUsage
     echo ""
+    echo "-d Add .desktop file."
     echo "-f Downloaded vsCodium tar.gz file."
-    echo "-t Target installation directory of VsCodium. Default: /opt/vscodium/"
+    echo "-t Target installation directory of VsCodium. Default: /opt/vscodium"
     echo "-v Full version string to download a vsCodium.tar.gz file."
     echo "-h Print this."
     return 0;
 }
 
-function install() {
+function installVSCodium() {
     local file=$1
     local target=$2
+    case "$target" in
+        ""|/|/usr|/opt|/home|/etc|/var|/bin|/sbin|/lib|/lib64|/boot)
+            echo "[e] refusing to install into '$target'!" >&2
+            return 1
+            ;;
+        /*) : ;;
+        *)
+            echo "[e] target must be an absolute path, got '$target'!" >&2
+            return 1
+            ;;
+    esac
+    staging_dir="${target}.staging.$$"
     
-    sudo tar -xvzf "$file" -C "$target"
-    sudo chown root "$target/chrome-sandbox"
-    sudo chmod 4755 "$target/chrome-sandbox"
+    # extract to staging first: a failed/partial unpack never becomes live
+    sudo rm -rf "$staging_dir"
+    sudo mkdir -p "$staging_dir"
+    sudo tar -xzf "$file" -C "$staging_dir"
+
+    sudo chown root "$staging_dir/chrome-sandbox"
+    sudo chmod 4755 "$staging_dir/chrome-sandbox"
+    
+    # now replace the target dir
+    backup_dir="${target}.old.$$"
+
+    if [[ -e "$target" ]]; then
+        sudo mv -T "$target" "$backup_dir"
+    fi
+
+    if ! sudo mv -T "$staging_dir" "$target"; then
+        echo "[e] swap failed, restoring previous install" >&2
+        [[ -d "$backup_dir" ]] && sudo mv -T "$backup_dir" "$target"
+        return 1
+    fi
+
+    sudo rm -rf "$backup_dir"
+}
+
+function addDesktopEntry()
+{
+    local target=$1
+    local dir=$2
+    local file=$3
+
+    mkdir -p $dir
+
+    echo "[Desktop Entry]
+Name=VSCodium
+Comment=Coding IDE for different languages
+Exec=$target/codium
+Terminal=false
+Icon=$target/resources/app/resources/linux/code.png
+Type=Application
+Categories=Development;IDE;TextEditor;
+Keywords=Text;Editor;Ide;
+Version=1.0" >> "$file"
+}
+
+function cleanupStaging() {
+    if [[ -n "$staging_dir" && -d "$staging_dir" ]]; then
+        echo "[i] cleaning up $staging_dir" >&2
+        sudo rm -rf "$staging_dir"
+    fi
+    if [[ -n "$backup_dir" && -d "$backup_dir" && ! -e "$target" ]]; then
+        sudo mv -T "$backup_dir" "$target"
+    fi
+}
+trap cleanupStaging EXIT
+
+function fetchRelease() {
+    local version=$1
+    local release_url
+
+    if [[ -z "$version" ]]; then
+        release_url="https://api.github.com/repos/${repo}/releases/latest"
+    else
+        release_url="https://api.github.com/repos/${repo}/releases/tags/${version}"
+    fi
+
+    curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url"
 }
 
 while (("$#")); do
     case "$1" in
-        -f| --file)
+        -d | --desktop)
+            add_desktop=1
+            break
+            ;;
+        -f| --file) [[ $# -ge 2 ]] || { echo "[e] -f needs a value" >&2; exit 2; }
             file=$2
             shift 2
             ;;
-        -t| --target-dir)
+        -t| --target-dir) [[ $# -ge 2 ]] || { echo "[e] -t needs a value" >&2; exit 2; }
             target=$2
+            while [[ "$target" == */ ]]; do target="${target%/}"; done
             shift 2
             ;;
-        -v| --version)
+        -v| --version) [[ $# -ge 2 ]] || { echo "[e] -v needs a value" >&2; exit 2; }
             vs=$2
             shift 2
             ;;
@@ -50,7 +139,7 @@ while (("$#")); do
             help=1
             break
             ;;
-        -* | --usage)
+        -*)
             usage=1
             break
             ;;
@@ -62,42 +151,68 @@ done
 
 if [[ ${usage} == 1 ]]; then
     printUsage
-    exit $?
+    exit 2
 fi
 
 if [[ ${help} == 1 ]]; then
     printHelp
-    exit $?
+    exit 0
 fi
 
-if [[ ${file} == "" && ${vs} == "" ]]; then
-    echo [e] No file or version info given!
-    echo 
-    printHelp
-    exit $?
+if [[ -n "$file" && -n "$vs" ]]; then
+    echo "[e] Both file and version given. Choose one!" >&2
+    exit 1
 fi
 
-if [[ ${vs} != "" ]]; then
-    file="$dl_dir/VSCodium.tar.gz"
-    url="https://github.com/VSCodium/vscodium/releases/download/$vs/VSCodium-linux-x64-$vs.tar.gz"
-    
-    echo "url: "$url
-    echo "version: "$vs
-    echo "download dir: "$dl_dir
-    echo "downloading vs $vs to $file"   
-    
-    wget "$url" -O "$file"
+if [[ -n "$file" ]]; then
+    [[ -r "$file" ]] || { echo "[e] Cannot read file: $file" >&2; exit 1; }
+fi
 
-    if [[ $? != 0 ]]; then
-        echo [e] download failed!
-        exit $?
+if [[ -z "$file" ]]; then
+    if ! release_json="$(fetchRelease "$vs")"; then
+        echo "[e] No release found for version '${vs:-latest}'!" >&2
+        echo
+        printHelp
+        exit 1
     fi
-    
+
+    vs="$(grep -m1 -oP '"tag_name":\s*"\K[^"]+' <<<"$release_json")"
+
+    asset_url="$(grep -oP '"browser_download_url":\s*"\K[^"]+' <<<"$release_json" \
+                 | grep -P '/VSCodium-linux-x64-[^/]*\.tar\.gz$')"
+
+    if [[ -z "$asset_url" || "$asset_url" == *$'\n'* ]]; then
+        echo "[e] expected exactly one linux x64 tarball in release ${vs:-?}!" >&2
+        exit 1
+    fi
+
+    asset_name="${asset_url##*/}"
+    file="$dl_dir/$asset_name"
+
+    echo "url: $asset_url"
+    echo "version: $vs"
+    echo "download dir: $dl_dir"
+    echo "downloading $asset_name to $file"
+
+    if [[ -r "$file" && -r "$file.sha256" ]] && (cd "$dl_dir" && sha256sum --status -c "$asset_name.sha256"); then
+        echo "Already downloaded and verified: $file"
+    else
+        mkdir -p "$dl_dir"
+        curl -fL --progress-bar --remove-on-error -o "$file" "$asset_url"
+        curl -fsSL --remove-on-error -o "$file.sha256" "$asset_url.sha256"
+        (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
+    fi
+
+    (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
 fi
 
-echo "file: "$file
-echo "target dir: "$target
+echo "file: $file"
+echo "target dir: $target"
 
-install "$file" "$target"
+installVSCodium "$file" "$target"
+
+if [[ $add_desktop == 1 ]]; then
+    addDesktopEntry $target $app_dir $desktop_file
+fi
 
 exit $?
