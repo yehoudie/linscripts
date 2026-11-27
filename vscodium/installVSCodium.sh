@@ -120,7 +120,7 @@ while (("$#")); do
     case "$1" in
         -d | --desktop)
             add_desktop=1
-            break
+            shift 1
             ;;
         -f| --file) [[ $# -ge 2 ]] || { echo "[e] -f needs a value" >&2; exit 2; }
             file=$2
