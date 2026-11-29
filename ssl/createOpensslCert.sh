@@ -30,12 +30,12 @@ function printHelp() {
     echo "-a, --algorithm Algorithm: RSA|ED25519. Default: ED25519"
     echo "-b, --bits Bits for RSA. Default: 4096"
     echo "    --crt Create a certificate out of the keys."
-    echo "    --subj Subject for certificate, e.g. \"/CN=bla\". Default: /CN=<name>."
+    echo "-s, --subj Subject for certificate, e.g. \"/CN=bla\". Default: /CN=<name>."
     echo "    --pfx Create a pfx out of the priv key and cert (implies --crt)."
     echo "-p, --pass Password for pfx. Suppresses prompt."
     echo "    --nopass No password for pfx. Suppresses prompt."
-    echo "    --days Days the certificate is valid. Default: 365"
-    echo "-d, --der Create DER formatted files. Default is PEM."
+    echo "-d, --days Days the certificate is valid. Default: 365"
+    echo "    --der Create DER formatted files. Default is PEM."
     echo "    --pem Create PEM formatted files (default)."
     echo "-c, --convert Convert the created files to the other type (pem<->der)."
     echo "-t, --check Check the created files."
@@ -215,7 +215,7 @@ while (("$#")); do
             bits=$2
             shift 2
             ;;
-        --days)
+        -d | --days)
             days=$2
             shift 2
             ;;
@@ -232,7 +232,7 @@ while (("$#")); do
             pfx=1
             shift 1
             ;;
-        --subj)
+        -s | --subj)
             subj=$2
             shift 2
             ;;
@@ -244,8 +244,8 @@ while (("$#")); do
             pfxPass=PASS_EMPTY
             shift 1
             ;;
-        -d | --der)
-            outForm=der;
+        --der)
+            outForm=der
             shift 1
             ;;
         --pem)
@@ -269,7 +269,7 @@ while (("$#")); do
             break
             ;;
         --usage)
-            usage=1;
+            usage=1
             break
             ;;
         *)

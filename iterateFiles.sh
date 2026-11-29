@@ -51,11 +51,11 @@ while (("$#")); do
             shift 2
             ;;
         -r | --recursive)
-            mode=$((mode + RECURSIVE_MODE))
+            mode=$((mode | RECURSIVE_MODE))
             shift 1
             ;;
         -s | --stepping)
-            mode=$((mode + STEPPING_MODE))
+            mode=$((mode | STEPPING_MODE))
             shift 1
             ;;
         -t | --type)
