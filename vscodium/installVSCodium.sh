@@ -5,7 +5,9 @@ sh_name="$(basename "$0")"
 
 usage=0
 help=0
-add_desktop=0
+FLAG_INSTALL=1
+FLAG_ADD_DESKTOP=2
+flags=$FLAG_INSTALL
 vs=
 file=
 dl_dir="$HOME/Downloads"
@@ -40,7 +42,9 @@ function installVSCodium() {
             echo "[e] refusing to install into '$target'!" >&2
             return 1
             ;;
-        /*) : ;;
+        /*) 
+            : 
+            ;;
         *)
             echo "[e] target must be an absolute path, got '$target'!" >&2
             return 1
@@ -59,11 +63,13 @@ function installVSCodium() {
     # now replace the target dir
     backup_dir="${target}.old.$$"
 
-    if [[ -e "$target" ]]; then
+    if [[ -e "$target" ]];
+    then
         sudo mv -T "$target" "$backup_dir"
     fi
 
-    if ! sudo mv -T "$staging_dir" "$target"; then
+    if ! sudo mv -T "$staging_dir" "$target";
+    then
         echo "[e] swap failed, restoring previous install" >&2
         [[ -d "$backup_dir" ]] && sudo mv -T "$backup_dir" "$target"
         return 1
@@ -93,11 +99,13 @@ Version=1.0" >> "$file"
 }
 
 function cleanupStaging() {
-    if [[ -n "$staging_dir" && -d "$staging_dir" ]]; then
+    if [[ -n "$staging_dir" && -d "$staging_dir" ]];
+    then
         echo "[i] cleaning up $staging_dir" >&2
         sudo rm -rf "$staging_dir"
     fi
-    if [[ -n "$backup_dir" && -d "$backup_dir" && ! -e "$target" ]]; then
+    if [[ -n "$backup_dir" && -d "$backup_dir" && ! -e "$target" ]];
+    then
         sudo mv -T "$backup_dir" "$target"
     fi
 }
@@ -116,10 +124,34 @@ function fetchRelease() {
     curl -fsSL -H 'Accept: application/vnd.github+json' "$release_url"
 }
 
+function checkCurrentVersion() {
+    local vs=$1
+    local package_json="$target/resources/app/package.json"
+    local installed_vs="$(grep -m1 -oP '"version":\s*"\K[^"]+' "$package_json")"
+    echo "installed version: $installed_vs"
+
+    if [[ $installed_vs < $vs ]];
+    then
+        return 0
+    fi
+
+    echo "installed version $installed_vs is greater or equal to downloaded version $vs."
+    read -p "continue installing? yN: " choice
+    case $choice in
+        [yY]* )
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    return 1
+}
+
 while (("$#")); do
     case "$1" in
         -d | --desktop)
-            add_desktop=1
+            flags=$((flags | FLAG_ADD_DESKTOP))
             shift 1
             ;;
         -f| --file) [[ $# -ge 2 ]] || { echo "[e] -f needs a value" >&2; exit 2; }
@@ -149,27 +181,35 @@ while (("$#")); do
     esac
 done
 
-if [[ ${usage} == 1 ]]; then
+if [[ ${usage} == 1 ]];
+then
     printUsage
     exit 2
 fi
 
-if [[ ${help} == 1 ]]; then
+if [[ ${help} == 1 ]];
+then
     printHelp
     exit 0
 fi
 
-if [[ -n "$file" && -n "$vs" ]]; then
+if [[ -n "$file" && -n "$vs" ]];
+then
     echo "[e] Both file and version given. Choose one!" >&2
     exit 1
 fi
 
-if [[ -n "$file" ]]; then
-    [[ -r "$file" ]] || { echo "[e] Cannot read file: $file" >&2; exit 1; }
+if [[ -n "$file" ]]; 
+then
+    [[ -r "$file" ]] || { 
+        echo "[e] Cannot read file: $file" >&2; exit 1; 
+    }
 fi
 
-if [[ -z "$file" ]]; then
-    if ! release_json="$(fetchRelease "$vs")"; then
+if [[ -z "$file" ]]; 
+then
+    if ! release_json="$(fetchRelease "$vs")"; 
+    then
         echo "[e] No release found for version '${vs:-latest}'!" >&2
         echo
         printHelp
@@ -181,7 +221,8 @@ if [[ -z "$file" ]]; then
     asset_url="$(grep -oP '"browser_download_url":\s*"\K[^"]+' <<<"$release_json" \
                  | grep -P '/VSCodium-linux-x64-[^/]*\.tar\.gz$')"
 
-    if [[ -z "$asset_url" || "$asset_url" == *$'\n'* ]]; then
+    if [[ -z "$asset_url" || "$asset_url" == *$'\n'* ]];
+    then
         echo "[e] expected exactly one linux x64 tarball in release ${vs:-?}!" >&2
         exit 1
     fi
@@ -191,27 +232,43 @@ if [[ -z "$file" ]]; then
 
     echo "url: $asset_url"
     echo "version: $vs"
-    echo "download dir: $dl_dir"
-    echo "downloading $asset_name to $file"
 
-    if [[ -r "$file" && -r "$file.sha256" ]] && (cd "$dl_dir" && sha256sum --status -c "$asset_name.sha256"); then
-        echo "Already downloaded and verified: $file"
+
+    if checkCurrentVersion $vs; then
+        flags=$((flags | FLAG_INSTALL))
     else
-        mkdir -p "$dl_dir"
-        curl -fL --progress-bar --remove-on-error -o "$file" "$asset_url"
-        curl -fsSL --remove-on-error -o "$file.sha256" "$asset_url.sha256"
-        (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
+        flags=$((flags & ~FLAG_INSTALL))
     fi
 
-    (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
+    if [[ $(( flags & FLAG_INSTALL )) -eq $(( FLAG_INSTALL )) ]];
+    then
+        echo "download dir: $dl_dir"
+        echo "downloading $asset_name to $file"
+
+        if [[ -r "$file" && -r "$file.sha256" ]] && (cd "$dl_dir" && sha256sum --status -c "$asset_name.sha256");
+        then
+            echo "Already downloaded and verified: $file"
+        else
+            mkdir -p "$dl_dir"
+            curl -fL --progress-bar --remove-on-error -o "$file" "$asset_url"
+            curl -fsSL --remove-on-error -o "$file.sha256" "$asset_url.sha256"
+            (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
+        fi
+
+        (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
+    fi
 fi
 
-echo "file: $file"
 echo "target dir: $target"
 
-installVSCodium "$file" "$target"
+if [[ $(( flags & FLAG_INSTALL )) -eq $(( FLAG_INSTALL )) ]];
+then
+    echo "file: $file"
+    installVSCodium "$file" "$target"
+fi
 
-if [[ $add_desktop == 1 ]]; then
+if [[ $(( flags & FLAG_ADD_DESKTOP )) -eq $(( FLAG_ADD_DESKTOP )) ]];
+then
     addDesktopEntry $target $app_dir $desktop_file
 fi
 
