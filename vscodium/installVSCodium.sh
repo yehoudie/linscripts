@@ -31,6 +31,8 @@ function printHelp() {
     echo "-t Target installation directory of VsCodium. Default: /opt/vscodium"
     echo "-v Full version string to download a vsCodium.tar.gz file."
     echo "-h Print this."
+    echo ""
+    echo "Defaults to download most recent version and install it to /opt/vscodium"
     return 0;
 }
 
@@ -53,10 +55,12 @@ function installVSCodium() {
     staging_dir="${target}.staging.$$"
     
     # extract to staging first: a failed/partial unpack never becomes live
+    echo "extracting"
     sudo rm -rf "$staging_dir"
     sudo mkdir -p "$staging_dir"
     sudo tar -xzf "$file" -C "$staging_dir"
 
+    echo "changing owner and permissions of chrome-sandbox"
     sudo chown root "$staging_dir/chrome-sandbox"
     sudo chmod 4755 "$staging_dir/chrome-sandbox"
     
@@ -127,6 +131,10 @@ function fetchRelease() {
 function checkCurrentVersion() {
     local vs=$1
     local package_json="$target/resources/app/package.json"
+    if [[ ! -r $package_json ]]
+    then
+        return 0
+    fi
     local installed_vs="$(grep -m1 -oP '"version":\s*"\K[^"]+' "$package_json")"
     echo "installed version: $installed_vs"
 
@@ -208,6 +216,7 @@ fi
 
 if [[ -z "$file" ]]; 
 then
+    echo "fetching release json of version $vs"
     if ! release_json="$(fetchRelease "$vs")"; 
     then
         echo "[e] No release found for version '${vs:-latest}'!" >&2
@@ -233,7 +242,7 @@ then
     echo "url: $asset_url"
     echo "version: $vs"
 
-
+    echo "checking current installed version at target"
     if checkCurrentVersion $vs; then
         flags=$((flags | FLAG_INSTALL))
     else
@@ -252,9 +261,11 @@ then
             mkdir -p "$dl_dir"
             curl -fL --progress-bar --remove-on-error -o "$file" "$asset_url"
             curl -fsSL --remove-on-error -o "$file.sha256" "$asset_url.sha256"
+            echo "checking hash"
             (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
         fi
 
+        echo "checking hash"
         (cd "$dl_dir" && sha256sum -c "$asset_name.sha256")
     fi
 fi
@@ -263,12 +274,13 @@ echo "target dir: $target"
 
 if [[ $(( flags & FLAG_INSTALL )) -eq $(( FLAG_INSTALL )) ]];
 then
-    echo "file: $file"
+    echo "installing $file"
     installVSCodium "$file" "$target"
 fi
 
 if [[ $(( flags & FLAG_ADD_DESKTOP )) -eq $(( FLAG_ADD_DESKTOP )) ]];
 then
+    echo "adding desktop entry"
     addDesktopEntry $target $app_dir $desktop_file
 fi
 
