@@ -20,8 +20,8 @@ def addEntry(file_path:FilePath, directory:str, command:str, of:BufferedRandom):
     command = command.replace("{f}", file_path)
     
     e = '    {0}{1}'.format("{", os.linesep)
-    e += '        "directory": "{0}"{1}'.format(directory, os.linesep)
-    e += '        "command": "{0}"{1}'.format(command, os.linesep)
+    e += '        "directory": "{0}",{1}'.format(directory, os.linesep)
+    e += '        "command": "{0}",{1}'.format(command, os.linesep)
     e += '        "file": "{0}"{1}'.format(file_path, os.linesep)
     e += '    {0},{1}'.format("}", os.linesep)
 
